@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Xiaomi Redmi Note 11 (spes/spesn) - 5.15 DTS port DRAFT
+ *
+ * IMPORTANT: This is a draft placeholder for the 5.15 port.
+ * The 4.19 device DTSIs (see reference/4.19/) must be adapted to the
+ * 5.15 khaje/bengal DTS include structure and node names from the
+ * selected msm-5.15 base (topnotchfreaks/kernel_msm-5.15 codelinaro).
+ *
+ * Known base SoC: SM6225 (khaje) / bengal family.
+ */
+
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/clock/qcom,gcc-khaje.h>
+#include <dt-bindings/clock/qcom,rpmcc.h>
+
+/* TODO: replace with actual 5.15 base includes for khaje IDP */
+/* #include "khaje-idp.dtsi" */
+/* #include "khaje-idp-pm7250b.dtsi" */
+
+/* Port device-specific content from reference/4.19/spes.dtsi + spes-sm5602.dtsi */
+/ {
+    model = "Qualcomm Technologies, Inc. Khaje IDP (spes, 5.15 port WIP)";
+    compatible = "qcom,khaje-idp", "qcom,khaje", "qcom,idp";
+    qcom,board-id = <34 0>;
+};

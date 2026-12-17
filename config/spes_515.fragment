@@ -1,0 +1,42 @@
+# spes (SM6225/khaje, Redmi Note 11) - 5.15 port fragment (WIP)
+# Base: gki_defconfig + vendor/bengal_GKI.config (msm-5.15)
+# Derived from 4.19 vendor/spes-perf_defconfig (device-specific options only).
+# NOTE: Many options differ between 4.19 and 5.15; validate during build.
+
+CONFIG_LOCALVERSION="-spes-515"
+
+# Platform
+CONFIG_ARCH_KHAJE=y
+CONFIG_ARCH_BENGAL=y
+CONFIG_MACH_XIAOMI=y
+CONFIG_MACH_XIAOMI_SPES=y
+
+# Build
+CONFIG_BUILD_ARM64_DT_OVERLAY=y
+
+# Touchscreen
+CONFIG_INPUT_TOUCHSCREEN=y
+CONFIG_TOUCHSCREEN_FTS=y
+CONFIG_TOUCHSCREEN_NT36XXX=y
+CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE=y
+
+# Fingerprint
+CONFIG_INPUT_FINGERPRINT=y
+CONFIG_FINGERPRINT_FPC1020=y
+CONFIG_FINGERPRINT_GOODIX_FOD=y
+
+# Audio / haptics (spes)
+CONFIG_SND_SOC_AW87XXX=y
+CONFIG_AW87XXX_KERNEL_5_15=y
+
+# Power / charger
+CONFIG_QCOM_SPMI_TEMP_ALARM=y
+
+# Misc device
+CONFIG_HID_MULTITOUCH=y
+
+# Filesystems / Android
+CONFIG_EROFS_FS=y
+
+# KernelSU (optional, not enabled by default in this baseline)
+# CONFIG_KSU=y

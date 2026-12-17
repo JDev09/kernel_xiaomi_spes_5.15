@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0
+/* Redmi Note 11 NFC (spesn) - 5.15 DTS port DRAFT. See spes-5.15.dts. */
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+
+/* TODO: replace with actual 5.15 base includes for khaje IDP */
+/ {
+    model = "Qualcomm Technologies, Inc. Khaje IDP (spesn, 5.15 port WIP)";
+    compatible = "qcom,khaje-idp", "qcom,khaje", "qcom,idp";
+    qcom,board-id = <34 1>;
+};
