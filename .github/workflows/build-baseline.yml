@@ -13,11 +13,11 @@ on:
         required: true
         type: string
         default: 'codelinaro'
-      kernelDevice:
-        description: 'Defconfig name (without _defconfig)'
+      defconfig:
+        description: 'Defconfig to build'
         required: true
         type: string
-        default: 'gki'
+        default: 'gki_defconfig'
 
 concurrency:
   group: kernel-build-${{ github.ref }}
@@ -25,26 +25,15 @@ concurrency:
 
 jobs:
   build:
-    name: Build msm-5.15 baseline
-    runs-on: ubuntu-latest
-    env:
-      kernelDir: common_${{ github.event.inputs.kernelDevice }}
-      kernelName: common
-      DEFCONFIG_NAME: ${{ github.event.inputs.kernelDevice }}_defconfig
+    name: Build msm-5.15
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
-      - name: Setup workspace
+      - name: Install deps
         run: |
-          mkdir -p $kernelDir
-          echo "BUILD_TIME=$(date +'%Y-%m-%d')" >> $GITHUB_ENV
           sudo apt-get update -qq
-          sudo apt-get install -y rsync aria2 curl python3
-
-      - name: Install repo tool
-        run: |
-          mkdir -p $HOME/bin
-          curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o $HOME/bin/repo
-          chmod a+x $HOME/bin/repo
-          echo "$HOME/bin" >> $GITHUB_PATH
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev dwarves ccache rsync python3 curl git make
 
       - name: Setup SWAP
         uses: pierotofy/set-swap-space@master
@@ -52,41 +41,52 @@ jobs:
           swap-size-gb: 15
 
       - name: Clone kernel source
-        working-directory: ./${{ env.kernelDir }}
         run: |
-          git clone --recursive --branch ${{ github.event.inputs.kernelBranch }} \
-            ${{ github.event.inputs.kernelSourceURL }} ${{ env.kernelName }} --depth=1
+          git clone --depth=1 --branch ${{ github.event.inputs.kernelBranch }} ${{ github.event.inputs.kernelSourceURL }} kernel
 
-      - name: Initialize repo (Android 13 5.15 LTS tools)
+      - name: Download AOSP Clang (r450784e)
         run: |
-          $HOME/bin/repo init -u https://android.googlesource.com/kernel/manifest -b common-android13-5.15-lts --depth=1
-          $HOME/bin/repo sync --optimized-fetch --prune --no-clone-bundle --no-tags -j$(nproc --all)
-          rm -rf .repo common
-          sed -i -e 's/^BRANCH=.*/BRANCH=android13-5.15/' -e 's/^CLANG_VERSION=.*/CLANG_VERSION=r450784e/' ${{ env.kernelDir }}/${{ env.kernelName }}/build.config.constants || true
-          if [ -f "${{ env.kernelDir }}/${{ env.kernelName }}/build.config.gki" ]; then
-            sed -i '/^POST_DEFCONFIG_CMDS="check_defconfig"/d' ${{ env.kernelDir }}/${{ env.kernelName }}/build.config.gki || true
-          fi
+          mkdir -p clang
+          cd clang
+          curl -sL https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android13-release/clang-r450784e.tar.gz -o clang.tar.gz
+          tar -xf clang.tar.gz
+          echo "$PWD/bin" >> $GITHUB_PATH
+
+      - name: Download AOSP GCC (arm64/arm)
+        run: |
+          mkdir -p gcc64 gcc32
+          git clone --depth=1 https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9 gcc64
+          git clone --depth=1 https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9 gcc32
+          echo "$PWD/gcc64/bin" >> $GITHUB_PATH
+          echo "$PWD/gcc32/bin" >> $GITHUB_PATH
 
       - name: Build
-        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
+        working-directory: kernel
+        env:
+          ARCH: arm64
+          SUBARCH: arm64
         run: |
-          export ARCH=arm64
-          export SUBARCH=arm64
-          if [ -f build/build.sh ]; then
-            BUILD_CONFIG=common/build.config.gki.aarch64 LTO=thin BUILD_CONFIG_FRAGMENTS="common/build.config.gki" build/build.sh || \
-            BUILD_CONFIG=build.config.gki.aarch64 build/build.sh
-          else
-            make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 ${{ env.DEFCONFIG_NAME }}
-            make -j$(nproc --all) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1
-          fi
+          export PATH="$(cd ../clang/bin && pwd):$(cd ../gcc64/bin && pwd):$(cd ../gcc32/bin && pwd):$PATH"
+          export CLANG_TRIPLE=aarch64-linux-gnu-
+          export CROSS_COMPILE=aarch64-linux-android-
+          export CROSS_COMPILE_ARM32=arm-linux-androideabi-
+          export CC=clang
+          export LD=ld.lld
+          export LLVM=1
+          export LLVM_IAS=1
+          make O=out ${{ github.event.inputs.defconfig }}
+          make -j$(nproc --all) O=out LLVM=1 LLVM_IAS=1 CC=clang LD=ld.lld \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-android- \
+            CROSS_COMPILE_ARM32=arm-linux-androideabi-
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: kernel-5.15-${{ github.event.inputs.kernelDevice }}
+          name: kernel-5.15-${{ github.event.inputs.defconfig }}
           path: |
-            ${{ env.kernelDir }}/${{ env.kernelName }}/out/arch/arm64/boot/Image*
-            ${{ env.kernelDir }}/${{ env.kernelName }}/out/arch/arm64/boot/dtbo*
-            ${{ env.kernelDir }}/out/**/Image*
-            ${{ env.kernelDir }}/out/**/dtbo*
+            kernel/out/arch/arm64/boot/Image*
+            kernel/out/arch/arm64/boot/dtbo*
+            kernel/out/arch/arm64/boot/dts/vendor/qcom/*.dtb
+            kernel/out/arch/arm64/boot/dts/qcom/*.dtb
           if-no-files-found: warn
