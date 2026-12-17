@@ -37,7 +37,14 @@ jobs:
           mkdir -p $kernelDir
           echo "BUILD_TIME=$(date +'%Y-%m-%d')" >> $GITHUB_ENV
           sudo apt-get update -qq
-          sudo apt-get install -y repo rsync aria2
+          sudo apt-get install -y rsync aria2 curl python3
+
+      - name: Install repo tool
+        run: |
+          mkdir -p $HOME/bin
+          curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o $HOME/bin/repo
+          chmod a+x $HOME/bin/repo
+          echo "$HOME/bin" >> $GITHUB_PATH
 
       - name: Setup SWAP
         uses: pierotofy/set-swap-space@master
@@ -52,8 +59,8 @@ jobs:
 
       - name: Initialize repo (Android 13 5.15 LTS tools)
         run: |
-          repo init -u https://android.googlesource.com/kernel/manifest -b common-android13-5.15-lts --depth=1
-          repo sync --optimized-fetch --prune --no-clone-bundle --no-tags -j$(nproc --all)
+          $HOME/bin/repo init -u https://android.googlesource.com/kernel/manifest -b common-android13-5.15-lts --depth=1
+          $HOME/bin/repo sync --optimized-fetch --prune --no-clone-bundle --no-tags -j$(nproc --all)
           rm -rf .repo common
           sed -i -e 's/^BRANCH=.*/BRANCH=android13-5.15/' -e 's/^CLANG_VERSION=.*/CLANG_VERSION=r450784e/' ${{ env.kernelDir }}/${{ env.kernelName }}/build.config.constants || true
           if [ -f "${{ env.kernelDir }}/${{ env.kernelName }}/build.config.gki" ]; then
@@ -65,7 +72,6 @@ jobs:
         run: |
           export ARCH=arm64
           export SUBARCH=arm64
-          # Prefer build.sh (GKI build system) when available
           if [ -f build/build.sh ]; then
             BUILD_CONFIG=common/build.config.gki.aarch64 LTO=thin BUILD_CONFIG_FRAGMENTS="common/build.config.gki" build/build.sh || \
             BUILD_CONFIG=build.config.gki.aarch64 build/build.sh
