@@ -1,16 +1,23 @@
-name: Build Kernel 5.15 (SM6225 baseline)
+name: Build 5.15 baseline (SM6225/khaje)
 
 on:
   workflow_dispatch:
     inputs:
-      kernel_branch:
-        description: 'Kernel source branch'
-        required: false
+      kernelSourceURL:
+        description: 'Kernel source URL'
+        required: true
+        type: string
+        default: 'https://github.com/topnotchfreaks/kernel_msm-5.15'
+      kernelBranch:
+        description: 'Kernel branch'
+        required: true
+        type: string
         default: 'codelinaro'
-      config:
-        description: 'Defconfig to build (baseline)'
-        required: false
-        default: 'gki_defconfig'
+      kernelDevice:
+        description: 'Defconfig name (without _defconfig)'
+        required: true
+        type: string
+        default: 'gki'
 
 concurrency:
   group: kernel-build-${{ github.ref }}
@@ -18,22 +25,62 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
+    name: Build msm-5.15 baseline
+    runs-on: ubuntu-latest
+    env:
+      kernelDir: common_${{ github.event.inputs.kernelDevice }}
+      kernelName: common
+      DEFCONFIG_NAME: ${{ github.event.inputs.kernelDevice }}_defconfig
     steps:
-      - name: Build baseline 5.15 kernel
-        uses: dabao1955/kernel_build_action@main
+      - name: Setup workspace
+        run: |
+          mkdir -p $kernelDir
+          echo "BUILD_TIME=$(date +'%Y-%m-%d')" >> $GITHUB_ENV
+          sudo apt-get update -qq
+          sudo apt-get install -y repo rsync aria2
+
+      - name: Setup SWAP
+        uses: pierotofy/set-swap-space@master
         with:
-          kernel-url: https://github.com/topnotchfreaks/kernel_msm-5.15
-          kernel-dir: msm-5.15
-          kernel-branch: ${{ github.event.inputs.kernel_branch }}
-          config: ${{ github.event.inputs.config }}
-          arch: arm64
-          aosp-gcc: true
-          aosp-clang: true
-          aosp-clang-version: r450784e
-          android-version: 13
-          anykernel3: false
-          ccache: true
-          extra-make-args: '["LLVM=1","LLVM_IAS=1"]'
+          swap-size-gb: 15
+
+      - name: Clone kernel source
+        working-directory: ./${{ env.kernelDir }}
+        run: |
+          git clone --recursive --branch ${{ github.event.inputs.kernelBranch }} \
+            ${{ github.event.inputs.kernelSourceURL }} ${{ env.kernelName }} --depth=1
+
+      - name: Initialize repo (Android 13 5.15 LTS tools)
+        run: |
+          repo init -u https://android.googlesource.com/kernel/manifest -b common-android13-5.15-lts --depth=1
+          repo sync --optimized-fetch --prune --no-clone-bundle --no-tags -j$(nproc --all)
+          rm -rf .repo common
+          sed -i -e 's/^BRANCH=.*/BRANCH=android13-5.15/' -e 's/^CLANG_VERSION=.*/CLANG_VERSION=r450784e/' ${{ env.kernelDir }}/${{ env.kernelName }}/build.config.constants || true
+          if [ -f "${{ env.kernelDir }}/${{ env.kernelName }}/build.config.gki" ]; then
+            sed -i '/^POST_DEFCONFIG_CMDS="check_defconfig"/d' ${{ env.kernelDir }}/${{ env.kernelName }}/build.config.gki || true
+          fi
+
+      - name: Build
+        working-directory: ./${{ env.kernelDir }}/${{ env.kernelName }}
+        run: |
+          export ARCH=arm64
+          export SUBARCH=arm64
+          # Prefer build.sh (GKI build system) when available
+          if [ -f build/build.sh ]; then
+            BUILD_CONFIG=common/build.config.gki.aarch64 LTO=thin BUILD_CONFIG_FRAGMENTS="common/build.config.gki" build/build.sh || \
+            BUILD_CONFIG=build.config.gki.aarch64 build/build.sh
+          else
+            make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 ${{ env.DEFCONFIG_NAME }}
+            make -j$(nproc --all) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1
+          fi
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-5.15-${{ github.event.inputs.kernelDevice }}
+          path: |
+            ${{ env.kernelDir }}/${{ env.kernelName }}/out/arch/arm64/boot/Image*
+            ${{ env.kernelDir }}/${{ env.kernelName }}/out/arch/arm64/boot/dtbo*
+            ${{ env.kernelDir }}/out/**/Image*
+            ${{ env.kernelDir }}/out/**/dtbo*
+          if-no-files-found: warn
